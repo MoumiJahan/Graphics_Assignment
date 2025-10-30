@@ -1,0 +1,114 @@
+
+#include <GL/glut.h>
+#include <cmath>
+#include <iostream>
+
+
+int winW = 800, winH = 800;
+int numCircles = 15;     
+float startRadius = 20;  
+float thickness = 8;      
+
+
+float innerColor[3] = {1.0f, 0.0f, 0.0f};   
+float outerColor[3] = {0.0f, 0.0f, 1.0f};   
+
+
+void getInterpolatedColor(float t, float &r, float &g, float &b) {
+    r = (1 - t) * innerColor[0] + t * outerColor[0];
+    g = (1 - t) * innerColor[1] + t * outerColor[1];
+    b = (1 - t) * innerColor[2] + t * outerColor[2];
+}
+
+
+void drawCirclePoints(int xc, int yc, int x, int y) {
+    glVertex2i(xc + x, yc + y);
+    glVertex2i(xc - x, yc + y);
+    glVertex2i(xc + x, yc - y);
+    glVertex2i(xc - x, yc - y);
+    glVertex2i(xc + y, yc + x);
+    glVertex2i(xc - y, yc + x);
+    glVertex2i(xc + y, yc - x);
+    glVertex2i(xc - y, yc - x);
+}
+
+
+void drawCircle(int xc, int yc, int r) {
+    int x = 0, y = r;
+    int d = 1 - r;
+    while (x <= y) {
+        drawCirclePoints(xc, yc, x, y);
+        x++;
+        if (d < 0)
+            d += 2 * x + 1;
+        else {
+            y--;
+            d += 2 * (x - y) + 1;
+        }
+    }
+}
+
+
+void drawThickCircle(int xc, int yc, int r1, int r2) {
+    for (int r = r1; r <= r2; r++)
+        drawCircle(xc, yc, r);
+}
+
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBegin(GL_POINTS);
+
+    int xc = winW / 2;
+    int yc = winH / 2;
+
+    float r = startRadius;
+
+   
+    for (int i = 0; i < numCircles; i++) {
+        float t = (float)i / (numCircles - 1);
+        float rr, gg, bb;
+        getInterpolatedColor(t, rr, gg, bb);
+        glColor3f(rr, gg, bb);
+        drawThickCircle(xc, yc, (int)r, (int)(r + thickness));
+        r += thickness; 
+    }
+
+    glEnd();
+    glutSwapBuffers();
+}
+
+void reshape(int w, int h) {
+    winW = w; winH = h;
+    glViewport(0, 0, w, h);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0, w, 0, h);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+
+void keyboard(unsigned char key, int, int) {
+    if (key == 27) exit(0); 
+    if (key == '+' && numCircles < 100) numCircles++;
+    if (key == '-' && numCircles > 2) numCircles--;
+    glutPostRedisplay();
+}
+
+int main(int argc, char** argv) {
+    std::cout << "Concentric Circles with Gradient\n";
+    std::cout << "Enter number of circles, start radius, and thickness (e.g., 15 20 8): ";
+    std::cin >> numCircles >> startRadius >> thickness;
+    if (numCircles < 1) numCircles = 1;
+
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB);
+    glutInitWindowSize(winW, winH);
+    glutCreateWindow("Concentric Circles with Color Gradient - Midpoint Circle Algorithm");
+    glClearColor(0, 0, 0, 1);
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutKeyboardFunc(keyboard);
+    glutMainLoop();
+    return 0;
+}

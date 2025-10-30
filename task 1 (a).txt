@@ -1,0 +1,124 @@
+
+#include <GL/glut.h>
+#include <cmath>
+#include <iostream>
+#include <vector>
+#include <algorithm>
+
+int winW = 800, winH = 800;
+struct Pt { double x, y; };
+Pt P1, P2;
+double minx, maxx, miny, maxy, scaleFactor, cx, cy;
+bool ready = false;
+std::vector<std::pair<int,int>> pixelBuffer; 
+
+
+inline std::pair<int,int> mapToScreen(double ux, double uy) {
+    
+    double sx = (ux - cx) * scaleFactor + winW / 2.0;
+    double sy = (uy - cy) * scaleFactor + winH / 2.0;
+    return { (int)std::round(sx), (int)std::round(sy) };
+}
+
+
+void bresenham_plot_screen(int x0, int y0, int x1, int y1) {
+    int dx = std::abs(x1 - x0);
+    int sx = x0 < x1 ? 1 : -1;
+    int dy = -std::abs(y1 - y0);
+    int sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy; 
+
+    while (true) {
+        pixelBuffer.emplace_back(x0, y0);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+void computeTransformAndBuffer() {
+    
+    minx = std::min(P1.x, P2.x);
+    maxx = std::max(P1.x, P2.x);
+    miny = std::min(P1.y, P2.y);
+    maxy = std::max(P1.y, P2.y);
+
+   
+    double widthU = maxx - minx;
+    double heightU = maxy - miny;
+    if (widthU < 1e-6) widthU = 1.0;
+    if (heightU < 1e-6) heightU = 1.0;
+
+
+    double padX = widthU * 0.1;
+    double padY = heightU * 0.1;
+    minx -= padX; maxx += padX;
+    miny -= padY; maxy += padY;
+    widthU = maxx - minx; heightU = maxy - miny;
+
+   
+    cx = (minx + maxx) / 2.0;
+    cy = (miny + maxy) / 2.0;
+
+    
+    double sx = (winW * 0.9) / widthU;   
+    double sy = (winH * 0.9) / heightU;
+    scaleFactor = (sx < sy) ? sx : sy;
+
+  
+    auto s1 = mapToScreen(P1.x, P1.y);
+    auto s2 = mapToScreen(P2.x, P2.y);
+
+    
+    pixelBuffer.clear();
+    bresenham_plot_screen(s1.first, s1.second, s2.first, s2.second);
+}
+
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT);
+    glPointSize(1.0f);
+    glBegin(GL_POINTS);
+    for (auto &p : pixelBuffer) {
+       
+        glVertex2i(p.first, p.second);
+    }
+    glEnd();
+    glutSwapBuffers();
+}
+
+void reshape(int w, int h) {
+    winW = w; winH = h;
+    glViewport(0,0,w,h);
+    glMatrixMode(GL_PROJECTION); glLoadIdentity();
+    gluOrtho2D(0, w, 0, h); // 0..w, 0..h
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    if (ready) {
+        computeTransformAndBuffer();
+        glutPostRedisplay();
+    }
+}
+
+int main(int argc, char** argv) {
+    std::cout << "STANDARD BRESENHAM (a)\n";
+    std::cout << "Enter x1 y1 x2 y2 (space separated). Example: -100 -50 300 400\n> ";
+    if (!(std::cin >> P1.x >> P1.y >> P2.x >> P2.y)) {
+        std::cerr<<"Invalid input. Exiting.\n"; return 1;
+    }
+
+  
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB);
+    glutInitWindowSize(winW, winH);
+    glutCreateWindow("Bresenham Standard - centered & scaled");
+    glClearColor(0.0, 0.0, 0.0, 1.0); 
+    glColor3f(1.0, 1.0, 1.0); 
+
+    ready = true;
+    computeTransformAndBuffer();
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutMainLoop();
+    return 0;
+}

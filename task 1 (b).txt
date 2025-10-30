@@ -1,0 +1,157 @@
+
+#include <GL/glut.h>
+#include <cmath>
+#include <iostream>
+#include <vector>
+#include <algorithm>
+
+int winW = 900, winH = 700;
+struct Pt { double x, y; };
+Pt P1, P2;
+double minx, maxx, miny, maxy, scaleFactor, cx, cy;
+bool ready = false;
+std::vector<std::pair<int,int>> pixelBuffer; 
+
+
+double clampd(double v, double a, double b) { if (v<a) return a; if (v>b) return b; return v; }
+
+
+inline std::pair<int,int> mapToScreen(double ux, double uy) {
+    double sx = (ux - cx) * scaleFactor + winW / 2.0;
+    double sy = (uy - cy) * scaleFactor + winH / 2.0;
+    return { (int)std::round(sx), (int)std::round(sy) };
+}
+
+
+void bresenham_screen_line(int x0, int y0, int x1, int y1, std::vector<std::pair<int,int>> &out) {
+    int dx = std::abs(x1 - x0);
+    int sx = x0 < x1 ? 1 : -1;
+    int dy = -std::abs(y1 - y0);
+    int sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+
+    while (true) {
+        out.emplace_back(x0, y0);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+
+void computeThickLinePixels(int s1x, int s1y, int s2x, int s2y, int W) {
+    pixelBuffer.clear();
+    
+    if (W <= 1) {
+        bresenham_screen_line(s1x, s1y, s2x, s2y, pixelBuffer);
+        return;
+    }
+
+    double dx = double(s2x - s1x);
+    double dy = double(s2y - s1y);
+    double len = std::sqrt(dx*dx + dy*dy);
+    if (len < 1e-6) {
+       
+        int r = W/2;
+        for (int ox=-r; ox<=r; ++ox)
+            for (int oy=-r; oy<=r; ++oy)
+                pixelBuffer.emplace_back(s1x+ox, s1y+oy);
+        return;
+    }
+
+   
+    double nx = -dy / len;
+    double ny = dx / len;
+
+    
+    double half = (W-1)/2.0;
+   
+    int rmin = (int)std::floor(-half - 0.5);
+    int rmax = (int)std::ceil(half + 0.5);
+
+    for (int k = rmin; k <= rmax; ++k) {
+        double offx = nx * k;
+        double offy = ny * k;
+        int ox1 = (int)std::round(s1x + offx);
+        int oy1 = (int)std::round(s1y + offy);
+        int ox2 = (int)std::round(s2x + offx);
+        int oy2 = (int)std::round(s2y + offy);
+        bresenham_screen_line(ox1, oy1, ox2, oy2, pixelBuffer);
+    }
+}
+
+
+void computeTransformAndBuffer(int pixelWidth) {
+   
+    minx = std::min(P1.x, P2.x);
+    maxx = std::max(P1.x, P2.x);
+    miny = std::min(P1.y, P2.y);
+    maxy = std::max(P1.y, P2.y);
+
+    // add margin
+    double widthU = maxx - minx; if (widthU < 1e-6) widthU = 1.0;
+    double heightU = maxy - miny; if (heightU < 1e-6) heightU = 1.0;
+    double padX = widthU * 0.12, padY = heightU * 0.12;
+    minx -= padX; maxx += padX; miny -= padY; maxy += padY;
+    widthU = maxx - minx; heightU = maxy - miny;
+
+    cx = (minx + maxx) / 2.0;
+    cy = (miny + maxy) / 2.0;
+    double sx = (winW * 0.82) / widthU;
+    double sy = (winH * 0.82) / heightU;
+    scaleFactor = (sx < sy) ? sx : sy;
+
+    
+    auto s1 = mapToScreen(P1.x, P1.y);
+    auto s2 = mapToScreen(P2.x, P2.y);
+
+    
+    computeThickLinePixels(s1.first, s1.second, s2.first, s2.second, pixelWidth);
+}
+
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBegin(GL_POINTS);
+    for (auto &p : pixelBuffer) {
+        glVertex2i(p.first, p.second);
+    }
+    glEnd();
+    glutSwapBuffers();
+}
+
+void reshape(int w, int h) {
+    winW = w; winH = h;
+    glViewport(0,0,w,h);
+    glMatrixMode(GL_PROJECTION); glLoadIdentity();
+    gluOrtho2D(0, w, 0, h);
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    if (ready) glutPostRedisplay();
+}
+
+int main(int argc, char** argv) {
+    std::cout << "BRESENHAM THICK LINE (b)\n";
+    int W;
+    std::cout << "Enter x1 y1 x2 y2 W (W = line width in pixels). Example: -100 -50 300 400 8\n> ";
+    if (!(std::cin >> P1.x >> P1.y >> P2.x >> P2.y >> W)) {
+        std::cerr << "Invalid input. Exiting.\n"; return 1;
+    }
+    if (W < 1) W = 1;
+
+   
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB);
+    glutInitWindowSize(winW, winH);
+    glutCreateWindow("Bresenham Thick Line - pixel accurate width");
+    glClearColor(0.0, 0.0, 0.0, 1.0);
+    glColor3f(1.0, 1.0, 1.0);
+
+    ready = true;
+    computeTransformAndBuffer(W);
+
+   
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutMainLoop();
+    return 0;
+}

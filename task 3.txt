@@ -1,0 +1,196 @@
+
+
+#include <GL/glut.h>
+#include <iostream>
+#include <vector>
+#include <algorithm>
+
+using namespace std;
+
+struct Point { double x, y; };
+struct Line { Point p1, p2; };
+
+int winW = 800, winH = 800;
+double xminC, yminC, xmaxC, ymaxC; 
+vector<Line> lines;
+vector<Line> clippedLines;
+
+bool liangBarsky(Line L, double xmin, double ymin, double xmax, double ymax, Line &clipped)
+{
+    double x1 = L.p1.x, y1 = L.p1.y;
+    double x2 = L.p2.x, y2 = L.p2.y;
+    double dx = x2 - x1, dy = y2 - y1;
+    double p[4] = { -dx, dx, -dy, dy };
+    double q[4] = { x1 - xmin, xmax - x1, y1 - ymin, ymax - y1 };
+
+    double u1 = 0.0, u2 = 1.0;
+    for (int i = 0; i < 4; i++) {
+        if (p[i] == 0) {
+            if (q[i] < 0) return false; 
+        } else {
+            double t = q[i] / p[i];
+            if (p[i] < 0) {
+                if (t > u2) return false;
+                else if (t > u1) u1 = t;
+            } else {
+                if (t < u1) return false;
+                else if (t < u2) u2 = t;
+            }
+        }
+    }
+
+    clipped.p1.x = x1 + u1 * dx;
+    clipped.p1.y = y1 + u1 * dy;
+    clipped.p2.x = x1 + u2 * dx;
+    clipped.p2.y = y1 + u2 * dy;
+    return true;
+}
+
+
+void drawRect(double xmin, double ymin, double xmax, double ymax)
+{
+    glBegin(GL_LINE_LOOP);
+    glVertex2d(xmin, ymin);
+    glVertex2d(xmax, ymin);
+    glVertex2d(xmax, ymax);
+    glVertex2d(xmin, ymax);
+    glEnd();
+}
+
+void drawLine(Line L)
+{
+    glBegin(GL_LINES);
+    glVertex2d(L.p1.x, L.p1.y);
+    glVertex2d(L.p2.x, L.p2.y);
+    glEnd();
+}
+
+
+double cx, cy, scaleFactor;
+void computeTransform()
+{
+    
+    double minx = xminC, maxx = xmaxC, miny = yminC, maxy = ymaxC;
+    for (auto &l : lines) {
+        minx = min({minx, l.p1.x, l.p2.x});
+        maxx = max({maxx, l.p1.x, l.p2.x});
+        miny = min({miny, l.p1.y, l.p2.y});
+        maxy = max({maxy, l.p1.y, l.p2.y});
+    }
+
+    
+    double w = maxx - minx; if (w < 1e-6) w = 1;
+    double h = maxy - miny; if (h < 1e-6) h = 1;
+    minx -= w * 0.1; maxx += w * 0.1;
+    miny -= h * 0.1; maxy += h * 0.1;
+
+    cx = (minx + maxx) / 2.0;
+    cy = (miny + maxy) / 2.0;
+    double sx = (winW * 0.9) / (maxx - minx);
+    double sy = (winH * 0.9) / (maxy - miny);
+    scaleFactor = min(sx, sy);
+}
+
+pair<double,double> toScreen(double x, double y)
+{
+    double sx = (x - cx) * scaleFactor + winW / 2.0;
+    double sy = (y - cy) * scaleFactor + winH / 2.0;
+    return {sx, sy};
+}
+
+
+void display()
+{
+    glClear(GL_COLOR_BUFFER_BIT);
+
+   
+    glColor3f(1, 1, 1);
+    glLineWidth(2);
+    glBegin(GL_LINE_LOOP);
+    auto p1 = toScreen(xminC, yminC);
+    auto p2 = toScreen(xmaxC, yminC);
+    auto p3 = toScreen(xmaxC, ymaxC);
+    auto p4 = toScreen(xminC, ymaxC);
+    glVertex2d(p1.first, p1.second);
+    glVertex2d(p2.first, p2.second);
+    glVertex2d(p3.first, p3.second);
+    glVertex2d(p4.first, p4.second);
+    glEnd();
+
+   
+    glColor3f(1, 0, 0);
+    glLineWidth(1.5);
+    for (auto &L : lines) {
+        auto a = toScreen(L.p1.x, L.p1.y);
+        auto b = toScreen(L.p2.x, L.p2.y);
+        glBegin(GL_LINES);
+        glVertex2d(a.first, a.second);
+        glVertex2d(b.first, b.second);
+        glEnd();
+    }
+
+  
+    glColor3f(0, 1, 0);
+    glLineWidth(3.0);
+    for (auto &L : clippedLines) {
+        auto a = toScreen(L.p1.x, L.p1.y);
+        auto b = toScreen(L.p2.x, L.p2.y);
+        glBegin(GL_LINES);
+        glVertex2d(a.first, a.second);
+        glVertex2d(b.first, b.second);
+        glEnd();
+    }
+
+    glutSwapBuffers();
+}
+
+void reshape(int w, int h)
+{
+    winW = w; winH = h;
+    glViewport(0, 0, w, h);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0, w, 0, h);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+
+
+int main(int argc, char** argv)
+{
+    cout << "LIANG–BARSKY LINE CLIPPING ALGORITHM\n";
+    cout << "Enter clipping window (xmin ymin xmax ymax): ";
+    cin >> xminC >> yminC >> xmaxC >> ymaxC;
+
+    int n;
+    cout << "Enter number of lines: ";
+    cin >> n;
+
+    cout << "Enter each line's endpoints (x1 y1 x2 y2):\n";
+    lines.resize(n);
+    for (int i = 0; i < n; i++) {
+        cin >> lines[i].p1.x >> lines[i].p1.y >> lines[i].p2.x >> lines[i].p2.y;
+    }
+
+    
+    clippedLines.clear();
+    for (auto &L : lines) {
+        Line clipped;
+        if (liangBarsky(L, xminC, yminC, xmaxC, ymaxC, clipped))
+            clippedLines.push_back(clipped);
+    }
+
+ 
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB);
+    glutInitWindowSize(winW, winH);
+    glutCreateWindow("Liang–Barsky Line Clipping Algorithm");
+    glClearColor(0, 0, 0, 1);
+
+    computeTransform();
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutMainLoop();
+    return 0;
+}
